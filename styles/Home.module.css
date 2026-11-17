@@ -301,3 +301,16 @@ a.logout {
   align-items: center;
   text-decoration: none;
 }
+.showPassword {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  color: var(--muted);
+  cursor: pointer;
+}
+.showPassword input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--accent);
+}

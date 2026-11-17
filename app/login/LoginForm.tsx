@@ -9,6 +9,7 @@ export function LoginForm({ next }: { next: string }) {
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
+  const [show, setShow] = useState(false);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,12 +68,16 @@ export function LoginForm({ next }: { next: string }) {
             <input
               id="password"
               className={styles.input}
-              type="password"
+              type={show ? 'text' : 'password'}
               autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
+            <label className={styles.showPassword}>
+              <input type="checkbox" checked={show} onChange={(e) => setShow(e.target.checked)} />
+              Mostrar senha
+            </label>
             {error && (
               <p className={styles.error} role="alert">
                 {error}

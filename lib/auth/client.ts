@@ -22,10 +22,25 @@ export async function api<T = unknown>(
   }
 }
 
-/** Suggests a strong, easy-to-type password like "k7mq-2xwp-h9ra" (~60 bits). */
+/**
+ * Suggests a strong, easy-to-type password like "k7mq2xwph9ra" (~60 bits).
+ * No hyphens or spaces, so a double-click selects the whole thing when copying.
+ */
 export function suggestPassword() {
   const alphabet = 'abcdefghjkmnpqrstuvwxyz23456789'; // no look-alikes (l/1, o/0, i)
   const bytes = crypto.getRandomValues(new Uint8Array(12));
-  const chars = Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
-  return `${chars.slice(0, 4)}-${chars.slice(4, 8)}-${chars.slice(8, 12)}`;
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join('');
+}
+
+/** Ready-to-send text with everything a new person needs to log in. */
+export function accessMessage(name: string, email: string, password: string) {
+  return [
+    `Olá, ${name.split(' ')[0]}! Seu acesso ao Taevo Meet:`,
+    '',
+    `Site: ${window.location.origin}/login`,
+    `E-mail: ${email}`,
+    `Senha: ${password}`,
+    '',
+    'Depois de entrar, você pode trocar a senha clicando no seu nome, no topo da página.',
+  ].join('\n');
 }

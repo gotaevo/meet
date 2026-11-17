@@ -27,6 +27,12 @@ describe('password hashing', () => {
     expect(await verifyPassword('correct horse batterY', hash)).toBe(false);
     expect(await verifyPassword('', hash)).toBe(false);
   });
+  it('ignores spaces and line breaks around the password (copy-and-paste)', async () => {
+    const hash = await hashPassword('k7mq2xwph9ra');
+    expect(await verifyPassword('k7mq2xwph9ra ', hash)).toBe(true);
+    expect(await verifyPassword(' k7mq2xwph9ra\n', hash)).toBe(true);
+    expect(await verifyPassword('k7mq 2xwph9ra', hash)).toBe(false);
+  });
   it('uses a random salt', async () => {
     expect(await hashPassword('same')).not.toBe(await hashPassword('same'));
   });

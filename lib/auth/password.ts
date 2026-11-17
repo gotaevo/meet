@@ -11,9 +11,17 @@ const P = 1;
 const KEYLEN = 32;
 const MAXMEM = 64 * 1024 * 1024;
 
+/**
+ * Spaces/line breaks at the start or end are ignored, both when saving and when
+ * logging in: they almost always come from copy-and-paste (WhatsApp, e-mail).
+ */
+export function cleanPassword(password: string) {
+  return password.normalize('NFKC').trim();
+}
+
 function scrypt(password: string, salt: Buffer, n: number, r: number, p: number) {
   return new Promise<Buffer>((resolve, reject) =>
-    scryptCb(password.normalize('NFKC'), salt, KEYLEN, { N: n, r, p, maxmem: MAXMEM }, (err, key) =>
+    scryptCb(cleanPassword(password), salt, KEYLEN, { N: n, r, p, maxmem: MAXMEM }, (err, key) =>
       err ? reject(err) : resolve(key),
     ),
   );

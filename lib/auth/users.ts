@@ -1,4 +1,4 @@
-import { hashPassword } from './password';
+import { cleanPassword, hashPassword } from './password';
 import { getKV } from './store';
 import { ALLOWED_DOMAIN, Session } from './tokens';
 
@@ -42,7 +42,7 @@ export class AccountError extends Error {}
 function validate(email: string, name: string, password?: string) {
   if (!isTeamEmail(email)) throw new AccountError('Use um e-mail @taevo.com.br.');
   if (!name.trim() || name.trim().length > 64) throw new AccountError('Informe um nome (até 64 letras).');
-  if (password !== undefined && password.length < MIN_PASSWORD) {
+  if (password !== undefined && cleanPassword(password).length < MIN_PASSWORD) {
     throw new AccountError(`A senha precisa ter pelo menos ${MIN_PASSWORD} caracteres.`);
   }
   if (password !== undefined && password.length > 256) throw new AccountError('Senha longa demais.');

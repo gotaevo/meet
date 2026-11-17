@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import { displayFont } from '@/lib/fonts';
-import { api, suggestPassword } from '@/lib/auth/client';
+import { accessMessage, api, suggestPassword } from '@/lib/auth/client';
 import type { PublicUser } from '@/lib/auth/users';
 import styles from '../../styles/Account.module.css';
 
@@ -11,7 +11,7 @@ export function TeamManager({ me, initialUsers }: { me: string; initialUsers: Pu
   const [users, setUsers] = useState(initialUsers);
   const [form, setForm] = useState({ name: '', email: '', password: suggestPassword(), admin: false });
   const [error, setError] = useState<string>();
-  const [created, setCreated] = useState<{ email: string; password: string }>();
+  const [created, setCreated] = useState<{ name: string; email: string; password: string }>();
   const [busy, setBusy] = useState(false);
 
   const add = async (e: React.FormEvent) => {
@@ -23,7 +23,7 @@ export function TeamManager({ me, initialUsers }: { me: string; initialUsers: Pu
     setBusy(false);
     if (!r.ok || !r.data) return setError(r.error);
     setUsers((u) => [...u, r.data!.user].sort((a, b) => a.name.localeCompare(b.name, 'pt-BR')));
-    setCreated({ email: r.data.user.email, password: form.password });
+    setCreated({ name: r.data.user.name, email: r.data.user.email, password: form.password });
     setForm({ name: '', email: '', password: suggestPassword(), admin: false });
   };
 
@@ -97,10 +97,12 @@ export function TeamManager({ me, initialUsers }: { me: string; initialUsers: Pu
             </p>
           )}
           {created && (
-            <p className={styles.success} role="status">
-              Conta criada. Envie para a pessoa: e-mail <strong>{created.email}</strong> e senha{' '}
-              <strong>{created.password}</strong>
-            </p>
+            <AccessBox
+              title={`Conta de ${created.name} criada.`}
+              name={created.name}
+              email={created.email}
+              password={created.password}
+            />
           )}
           <div className={styles.actions}>
             <button type="submit" className={styles.primary} disabled={busy}>
@@ -142,6 +144,7 @@ function Person({
   const [mode, setMode] = useState<'idle' | 'password' | 'remove'>('idle');
   const [password, setPassword] = useState('');
   const [msg, setMsg] = useState<{ error?: string; ok?: string }>({});
+  const [reset, setReset] = useState<string>();
   const [busy, setBusy] = useState(false);
   const path = `/api/team/${encodeURIComponent(user.email)}`;
 
@@ -217,7 +220,7 @@ function Person({
               run(async () => {
                 const r = await api(path, 'PATCH', { password });
                 if (r.ok) {
-                  setMsg({ ok: `Senha trocada. Envie a nova senha para ${user.name}: ${password}` });
+                  setReset(password);
                   setMode('idle');
                 } else setMsg({ error: r.error });
               })
@@ -259,11 +262,46 @@ function Person({
         </div>
       )}
 
+      {reset && (
+        <div style={{ width: '100%', paddingLeft: 54 }}>
+          <AccessBox title="Senha trocada." name={user.name} email={user.email} password={reset} />
+        </div>
+      )}
+
       {(msg.error || msg.ok) && (
         <p className={msg.error ? styles.error : styles.success} style={{ width: '100%', paddingLeft: 54 }} role="status">
           {msg.error ?? msg.ok}
         </p>
       )}
     </li>
+  );
+}
+
+/** Shows the new credentials and copies a ready-to-send message (WhatsApp, e-mail…). */
+function AccessBox({ title, name, email, password }: { title: string; name: string; email: string; password: string }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className={styles.accessBox} role="status">
+      <p className={styles.success}>{title} Envie o acesso para a pessoa:</p>
+      <dl className={styles.accessList}>
+        <dt>E-mail</dt>
+        <dd>{email}</dd>
+        <dt>Senha</dt>
+        <dd className={styles.mono}>{password}</dd>
+      </dl>
+      <button
+        type="button"
+        className={`${styles.primary} ${styles.small}`}
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(accessMessage(name, email, password));
+            setCopied(true);
+            setTimeout(() => setCopied(false), 2500);
+          } catch {}
+        }}
+      >
+        {copied ? 'Copiado! Cole no WhatsApp ou e-mail' : 'Copiar mensagem de acesso'}
+      </button>
+    </div>
   );
 }
