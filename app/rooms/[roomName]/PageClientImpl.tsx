@@ -9,6 +9,7 @@ import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { CallView } from '@/lib/call/CallView';
 import { TranslateLiveKit } from '@/lib/TranslateLiveKit';
 import { JoinScreen } from '@/lib/JoinScreen';
+import { WaitingRoom, clearAdmission, loadAdmission, saveAdmission } from '@/lib/WaitingRoom';
 import { ConnectionDetails } from '@/lib/types';
 import {
   LocalUserChoices,
@@ -60,32 +61,93 @@ export function PageClientImpl(props: {
     }
   }, [props.serverUrl]);
 
-  const handlePreJoinSubmit = React.useCallback(async (values: LocalUserChoices) => {
-    setPreJoinChoices(values);
-    const url = new URL(CONN_DETAILS_ENDPOINT, window.location.origin);
-    url.searchParams.append('roomName', props.roomName);
-    url.searchParams.append('participantName', values.username);
-    url.searchParams.append('invite', props.inviteCode);
-    if (props.region) {
-      url.searchParams.append('region', props.region);
-    }
-    const connectionDetailsResp = await fetch(url.toString());
-    if (!connectionDetailsResp.ok) {
-      toast.error('Não foi possível entrar na sala. Peça um novo link de convite.');
+  const [lobby, setLobby] = React.useState<{ id: string; name: string } | null>(null);
+  const isMember = !!props.memberName;
+
+  /** Gets the LiveKit token. Guests must pass the admission they got in the waiting room. */
+  const fetchConnectionDetails = React.useCallback(
+    async (values: LocalUserChoices, admission?: string) => {
+      const url = new URL(CONN_DETAILS_ENDPOINT, window.location.origin);
+      url.searchParams.append('roomName', props.roomName);
+      url.searchParams.append('participantName', values.username);
+      if (admission) url.searchParams.append('admission', admission);
+      if (props.region) url.searchParams.append('region', props.region);
+      const resp = await fetch(url.toString());
+      if (!resp.ok) return false;
+      setConnectionDetails(await resp.json());
+      return true;
+    },
+    [props.roomName, props.region],
+  );
+
+  const knock = React.useCallback(
+    async (name: string) => {
+      const resp = await fetch('/api/lobby', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomName: props.roomName, invite: props.inviteCode, name }),
+      });
+      if (!resp.ok) {
+        toast.error('Não foi possível pedir para entrar. Peça um novo link de convite.');
+        return false;
+      }
+      const { id } = await resp.json();
+      setLobby({ id, name });
+      return true;
+    },
+    [props.roomName, props.inviteCode],
+  );
+
+  const handlePreJoinSubmit = React.useCallback(
+    async (values: LocalUserChoices) => {
+      setPreJoinChoices(values);
+      if (isMember) {
+        if (await fetchConnectionDetails(values)) return true;
+        toast.error('Não foi possível entrar na sala. Tente de novo.');
+        setPreJoinChoices(undefined);
+        return false;
+      }
+      // Already let in from this browser (reload, dropped connection)? Join directly.
+      const saved = loadAdmission(props.roomName);
+      if (saved && (await fetchConnectionDetails(values, saved))) return true;
+      clearAdmission(props.roomName);
+      const ok = await knock(values.username);
+      if (!ok) setPreJoinChoices(undefined);
+      return ok;
+    },
+    [isMember, fetchConnectionDetails, knock, props.roomName],
+  );
+
+  const onAdmitted = React.useCallback(
+    async (admission: string) => {
+      saveAdmission(props.roomName, admission);
+      setLobby(null);
+      if (preJoinChoices && (await fetchConnectionDetails(preJoinChoices, admission))) return;
+      toast.error('Não foi possível entrar na sala. Tente de novo.');
       setPreJoinChoices(undefined);
-      return false;
-    }
-    const connectionDetailsData = await connectionDetailsResp.json();
-    setConnectionDetails(connectionDetailsData);
-    return true;
-  }, [props.roomName, props.region, props.inviteCode]);
+    },
+    [props.roomName, preJoinChoices, fetchConnectionDetails],
+  );
+
   // The join screen already tells the user when camera/mic are blocked.
   const handlePreJoinError = React.useCallback((e: any) => console.warn(e), []);
 
   return (
     <main data-lk-theme="default" style={{ height: '100%' }}>
       <TranslateLiveKit />
-      {connectionDetails === undefined || preJoinChoices === undefined ? (
+      {lobby && !connectionDetails ? (
+        <WaitingRoom
+          roomName={props.roomName}
+          requestId={lobby.id}
+          name={lobby.name}
+          onAdmitted={onAdmitted}
+          onRetry={() => knock(lobby.name)}
+          onLeave={() => {
+            setLobby(null);
+            setPreJoinChoices(undefined);
+          }}
+        />
+      ) : connectionDetails === undefined || preJoinChoices === undefined ? (
         <JoinScreen
           roomName={props.roomName}
           inviteCode={props.inviteCode}
@@ -97,6 +159,7 @@ export function PageClientImpl(props: {
         <VideoConferenceComponent
           roomName={props.roomName}
           inviteCode={props.inviteCode}
+          isMember={isMember}
           connectionDetails={connectionDetails}
           userChoices={preJoinChoices}
           options={{
@@ -113,6 +176,7 @@ export function PageClientImpl(props: {
 function VideoConferenceComponent(props: {
   roomName: string;
   inviteCode: string;
+  isMember: boolean;
   userChoices: LocalUserChoices;
   connectionDetails: ConnectionDetails;
   options: {
@@ -293,7 +357,7 @@ function VideoConferenceComponent(props: {
     <div className="lk-room-container">
       <RoomContext.Provider value={room}>
         <KeyboardShortcuts />
-        <CallView roomName={props.roomName} inviteCode={props.inviteCode} />
+        <CallView roomName={props.roomName} inviteCode={props.inviteCode} isMember={props.isMember} />
         <DebugMode />
         <RecordingIndicator />
       </RoomContext.Provider>

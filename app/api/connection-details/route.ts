@@ -4,7 +4,8 @@ import { ConnectionDetails } from '@/lib/types';
 import { AccessToken, AccessTokenOptions, VideoGrant } from 'livekit-server-sdk';
 import { NextRequest, NextResponse } from 'next/server';
 import { getRequestUser } from '@/lib/auth/session';
-import { isValidInvite } from '@/lib/auth/tokens';
+import { readAdmission } from '@/lib/auth/tokens';
+import { MEMBER_IDENTITY_PREFIX } from '@/lib/lobby';
 
 const API_KEY = process.env.LIVEKIT_API_KEY;
 const API_SECRET = process.env.LIVEKIT_API_SECRET;
@@ -39,11 +40,18 @@ export async function GET(request: NextRequest) {
     }
 
     // Only the team (logged in) or someone with this room's invite link may get a token.
+    // Team members (logged in) join directly. Guests need to have been let in
+    // from the waiting room (signed admission for this room).
     const session = await getRequestUser(request);
-    const invite = request.nextUrl.searchParams.get('invite');
-    if (!session && !(await isValidInvite(roomName, invite))) {
-      return new NextResponse('Convite inválido ou ausente', { status: 401 });
+    const admission = session
+      ? null
+      : await readAdmission(request.nextUrl.searchParams.get('admission'), roomName);
+    if (!session && !admission) {
+      return new NextResponse('Aguardando aprovação para entrar', { status: 401 });
     }
+    // a guest keeps the name they were admitted with
+    const displayName = session ? participantName : admission!.name;
+    const identityPrefix = session ? MEMBER_IDENTITY_PREFIX : 'g_';
 
     // Generate participant token
     if (!randomParticipantPostfix) {
@@ -51,8 +59,8 @@ export async function GET(request: NextRequest) {
     }
     const participantToken = await createParticipantToken(
       {
-        identity: `${participantName}__${randomParticipantPostfix}`,
-        name: participantName,
+        identity: `${identityPrefix}${displayName}__${randomParticipantPostfix}`,
+        name: displayName,
         metadata,
       },
       roomName,
@@ -63,7 +71,7 @@ export async function GET(request: NextRequest) {
       serverUrl: livekitServerUrl,
       roomName: roomName,
       participantToken: participantToken,
-      participantName: participantName,
+      participantName: displayName,
     };
     return new NextResponse(JSON.stringify(data), {
       headers: {

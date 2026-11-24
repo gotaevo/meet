@@ -5,8 +5,8 @@ import { useRoomContext } from '@livekit/components-react';
 import { RoomEvent } from 'livekit-client';
 
 /**
- * Short chimes when someone joins (two rising notes) or leaves (two falling
- * notes), like Google Meet. Synthesized with Web Audio — no sound files.
+ * Short sounds when someone joins or leaves, like Google Meet
+ * (public/sounds/entrada.mp3 and saida.mp3).
  * Only for other people, never on your own join, and rate-limited so a
  * crowd joining at once doesn't turn into noise.
  */
@@ -26,29 +26,36 @@ export function writeSoundsPref(on: boolean) {
   } catch {}
 }
 
-let ctx: AudioContext | undefined;
+const SOUND_FILES = {
+  join: '/sounds/entrada.mp3',
+  leave: '/sounds/saida.mp3',
+  // someone asking to join from the waiting room
+  knock: '/sounds/pedido.mp3',
+} as const;
 
-export function playChime(kind: 'join' | 'leave') {
+const cache = new Map<string, HTMLAudioElement>();
+
+/** Loads the sounds ahead of time, so the first chime plays without delay. */
+export function preloadChimes() {
+  if (typeof window === 'undefined') return;
+  for (const src of new Set(Object.values(SOUND_FILES))) {
+    if (cache.has(src)) continue;
+    const audio = new Audio(src);
+    audio.preload = 'auto';
+    audio.load();
+    cache.set(src, audio);
+  }
+}
+
+export function playChime(kind: keyof typeof SOUND_FILES) {
   try {
-    ctx ??= new AudioContext();
-    if (ctx.state === 'suspended') void ctx.resume();
-    // join: G5 → C6 (up)   leave: C6 → G5 (down)
-    const notes = kind === 'join' ? [783.99, 1046.5] : [1046.5, 783.99];
-    const start = ctx.currentTime + 0.02;
-    notes.forEach((freq, i) => {
-      const t = start + i * 0.13;
-      const osc = ctx!.createOscillator();
-      const gain = ctx!.createGain();
-      osc.type = 'sine';
-      osc.frequency.value = freq;
-      // soft attack, gentle decay
-      gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.exponentialRampToValueAtTime(0.12, t + 0.015);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.35);
-      osc.connect(gain).connect(ctx!.destination);
-      osc.start(t);
-      osc.stop(t + 0.4);
-    });
+    const src = SOUND_FILES[kind];
+    const base = cache.get(src) ?? new Audio(src);
+    cache.set(src, base);
+    // a fresh copy so two chimes in a row can overlap instead of cutting each other
+    const audio = base.cloneNode(true) as HTMLAudioElement;
+    audio.volume = 0.7;
+    void audio.play().catch(() => {});
   } catch {
     // audio not available — ignore
   }
@@ -58,6 +65,7 @@ export function useJoinLeaveSounds(enabled: boolean) {
   const room = useRoomContext();
   React.useEffect(() => {
     if (!enabled) return;
+    preloadChimes();
     let last = 0;
     const play = (kind: 'join' | 'leave') => {
       const now = Date.now();

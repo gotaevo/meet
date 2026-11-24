@@ -22,6 +22,7 @@ import { usePictureInPicture } from '../PictureInPicture';
 import { SettingsPanel, SettingsTab } from './SettingsPanel';
 import { useBackgroundEffect } from './useBackgroundEffect';
 import { LocalMuteProvider } from './localMute';
+import { LobbyRequests } from './LobbyRequests';
 import { playChime, readSoundsPref, useJoinLeaveSounds, writeSoundsPref } from './joinLeaveSounds';
 import { inviteLabel, inviteUrl } from './inviteLink';
 import { computeLayout, DEFAULT_LAYOUT_PREFS, gridColumns, LayoutItem, LayoutPrefs } from './layout';
@@ -114,7 +115,7 @@ const ignoreDeviceError = () => {};
 
 const trackId = (t: TrackReferenceOrPlaceholder) => `${t.participant.identity}:${t.source}`;
 
-export function CallView(props: { roomName: string; inviteCode: string }) {
+export function CallView(props: { roomName: string; inviteCode: string; isMember: boolean }) {
   return (
     <LayoutContextProvider>
       <LocalMuteProvider>
@@ -124,7 +125,15 @@ export function CallView(props: { roomName: string; inviteCode: string }) {
   );
 }
 
-function CallInner({ roomName, inviteCode }: { roomName: string; inviteCode: string }) {
+function CallInner({
+  roomName,
+  inviteCode,
+  isMember,
+}: {
+  roomName: string;
+  inviteCode: string;
+  isMember: boolean;
+}) {
   const room = useRoomContext();
   const [prefs, setPrefs] = useLayoutPrefs();
   const [pinned, setPinned] = React.useState<string>();
@@ -276,6 +285,8 @@ function CallInner({ roomName, inviteCode }: { roomName: string; inviteCode: str
               </div>
             </div>
           )}
+
+          {isMember && <LobbyRequests roomName={roomName} />}
 
           {showInvite && (
             <InviteCard

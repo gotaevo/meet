@@ -124,3 +124,29 @@ export async function isValidInvite(roomName: string, code: string | null | unde
   for (let i = 0; i < expected.length; i++) diff |= expected.charCodeAt(i) ^ code.charCodeAt(i);
   return diff === 0;
 }
+
+/**
+ * Proof that a guest was let in from the waiting room: bound to the room and the
+ * name they were admitted with, valid for 12 hours (so a reload or a dropped
+ * connection doesn't make them knock again).
+ */
+export const ADMISSION_TTL = 12 * 60 * 60;
+
+export async function createAdmission(roomName: string, name: string, now = Date.now()) {
+  const payload = b64url(enc.encode(JSON.stringify({ r: roomName, n: name, exp: Math.floor(now / 1000) + ADMISSION_TTL })));
+  return `${payload}.${await sign(`admit.${payload}`)}`;
+}
+
+export async function readAdmission(token: string | null | undefined, roomName: string, now = Date.now()) {
+  if (!token) return null;
+  const [payload, signature, extra] = token.split('.');
+  if (!payload || !signature || extra !== undefined) return null;
+  if (!(await verify(`admit.${payload}`, signature))) return null;
+  try {
+    const a = JSON.parse(new TextDecoder().decode(b64urlDecode(payload))) as { r: string; n: string; exp: number };
+    if (a.r !== roomName || typeof a.n !== 'string' || a.exp * 1000 < now) return null;
+    return { name: a.n, exp: a.exp };
+  } catch {
+    return null;
+  }
+}
