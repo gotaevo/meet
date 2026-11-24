@@ -9,6 +9,7 @@ import { RecordingIndicator } from '@/lib/RecordingIndicator';
 import { CallView } from '@/lib/call/CallView';
 import { TranslateLiveKit } from '@/lib/TranslateLiveKit';
 import { JoinScreen } from '@/lib/JoinScreen';
+import { savedAudioOutput } from '@/lib/devicePrefs';
 import { WaitingRoom, clearAdmission, loadAdmission, saveAdmission } from '@/lib/WaitingRoom';
 import { ConnectionDetails } from '@/lib/types';
 import {
@@ -217,6 +218,8 @@ function VideoConferenceComponent(props: {
       audioCaptureDefaults: {
         deviceId: props.userChoices.audioDeviceId ?? undefined,
       },
+      // the speaker/headphones chosen last time
+      audioOutput: { deviceId: savedAudioOutput() },
       adaptiveStream: true,
       dynacast: true,
       e2ee: keyProvider && worker && e2eeEnabled ? { keyProvider, worker } : undefined,

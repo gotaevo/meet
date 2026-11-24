@@ -2,6 +2,8 @@
 
 import * as React from 'react';
 import { displayFont } from './fonts';
+import { playChime, setChimeOutput } from './call/joinLeaveSounds';
+import { savedAudioOutput } from './devicePrefs';
 import styles from '../styles/Home.module.css';
 
 /**
@@ -51,6 +53,12 @@ export function WaitingRoom({
   onLeave: () => void;
 }) {
   const [status, setStatus] = React.useState<Status>('pending');
+
+  // "Esperando…" sound once when the request is sent, on the speaker chosen last time
+  React.useEffect(() => {
+    setChimeOutput(savedAudioOutput());
+    playChime('waiting');
+  }, [requestId]);
 
   React.useEffect(() => {
     setStatus('pending');

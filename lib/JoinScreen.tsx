@@ -65,8 +65,13 @@ function JoinScreenInner({ roomName, inviteCode, memberName, onSubmit, onError }
     navigator.mediaDevices
       ?.enumerateDevices()
       .then((devices) => {
-        const has = (kind: MediaDeviceKind, id: string) =>
-          !id || devices.some((d) => d.kind === kind && d.deviceId === id);
+        // Before camera/mic permission some browsers list devices without ids:
+        // then we can't tell, so keep the saved choice.
+        const has = (kind: MediaDeviceKind, id: string) => {
+          const ofKind = devices.filter((d) => d.kind === kind);
+          if (!id || ofKind.length === 0 || ofKind.every((d) => !d.deviceId)) return true;
+          return ofKind.some((d) => d.deviceId === id);
+        };
         if (!has('audioinput', audioDeviceId)) setAudioDeviceId('');
         if (!has('videoinput', videoDeviceId)) setVideoDeviceId('');
       })

@@ -36,7 +36,8 @@ export async function createKnock(room: string, name: string) {
   await kv.set(knockKey(room, knock.id), JSON.stringify(knock), { ex: KNOCK_TTL });
   await kv.sadd(roomSetKey(room), knock.id);
   await kv.expire(roomSetKey(room), KNOCK_TTL);
-  await notifyRoom(room, { type: 'knock', id: knock.id, name: knock.name });
+  // team members get the name (to admit/decline); everyone else just hears the sound
+  await notifyRoom(room, { type: 'knock', id: knock.id, name: knock.name }, { type: 'knock-sound' });
   return knock;
 }
 
@@ -78,7 +79,12 @@ export async function cancelKnock(room: string, id: string) {
  * Tells everyone in the call right away (LiveKit data message). If nobody is in
  * the room yet this fails quietly: members also load pending requests when they join.
  */
-async function notifyRoom(room: string, message: Record<string, unknown>) {
+async function notifyRoom(
+  room: string,
+  message: Record<string, unknown>,
+  /** optional message for the other (non-team) participants */
+  othersMessage?: Record<string, unknown>,
+) {
   const { LIVEKIT_URL, LIVEKIT_API_KEY, LIVEKIT_API_SECRET } = process.env;
   if (!LIVEKIT_URL || !LIVEKIT_API_KEY || !LIVEKIT_API_SECRET) return;
   try {
@@ -86,14 +92,17 @@ async function notifyRoom(room: string, message: Record<string, unknown>) {
     host.protocol = host.protocol === 'ws:' ? 'http:' : 'https:';
     const client = new RoomServiceClient(host.origin, LIVEKIT_API_KEY, LIVEKIT_API_SECRET);
     // only team members see who is waiting (not the other guests)
-    const members = (await client.listParticipants(room))
-      .map((p) => p.identity)
-      .filter((id) => id.startsWith(MEMBER_IDENTITY_PREFIX));
-    if (members.length === 0) return;
-    await client.sendData(room, new TextEncoder().encode(JSON.stringify(message)), DataPacket_Kind.RELIABLE, {
-      topic: LOBBY_TOPIC,
-      destinationIdentities: members,
-    });
+    const everyone = (await client.listParticipants(room)).map((p) => p.identity);
+    const members = everyone.filter((id) => id.startsWith(MEMBER_IDENTITY_PREFIX));
+    const others = everyone.filter((id) => !id.startsWith(MEMBER_IDENTITY_PREFIX));
+    const send = (msg: Record<string, unknown>, to: string[]) =>
+      to.length === 0
+        ? Promise.resolve()
+        : client.sendData(room, new TextEncoder().encode(JSON.stringify(msg)), DataPacket_Kind.RELIABLE, {
+            topic: LOBBY_TOPIC,
+            destinationIdentities: to,
+          });
+    await Promise.all([send(message, members), othersMessage ? send(othersMessage, others) : Promise.resolve()]);
   } catch {
     // room not created yet (nobody inside) — fine
   }
