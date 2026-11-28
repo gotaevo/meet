@@ -2,12 +2,13 @@
 
 import * as React from 'react';
 import { useRoomContext } from '@livekit/components-react';
-import { ConnectionState, RoomEvent } from 'livekit-client';
+import { ConnectionState, Participant, RoomEvent, Track, TrackPublication } from 'livekit-client';
 import { saveDevice, savedAudioOutput } from '../devicePrefs';
 
 /**
  * Short sounds when someone joins or leaves, like Google Meet
- * (public/sounds/entrada.mp3 and saida.mp3).
+ * (public/sounds/entrada.mp3 and saida.mp3), and when someone else turns off
+ * their camera or microphone.
  * Rate-limited so a crowd joining at once doesn't turn into noise.
  */
 export const SOUNDS_PREF_KEY = 'meet:join-sounds';
@@ -33,7 +34,27 @@ const SOUND_FILES = {
   knock: '/sounds/pedido.mp3',
   // the guest who is waiting to be let in
   waiting: '/sounds/esperando.mp3',
+  // someone else turned off their camera / microphone (not heard by that person)
+  cameraOff: '/sounds/camera-desligada.mp3',
+  micOff: '/sounds/microfone-desligado.mp3',
 } as const;
+
+export type ChimeKind = keyof typeof SOUND_FILES;
+
+/**
+ * Which sound (if any) a muted track should play. Only other people's camera and
+ * microphone: your own mute is silent for you, and screen share is never muted
+ * (it is unpublished instead).
+ */
+export function muteChimeFor(source: Track.Source, isLocal: boolean): ChimeKind | null {
+  if (isLocal) return null;
+  if (source === Track.Source.Camera) return 'cameraOff';
+  if (source === Track.Source.Microphone) return 'micOff';
+  return null;
+}
+
+/** The camera/microphone clips last ~4 s: one at a time per kind, so a burst of mutes plays once. */
+const MUTE_CHIME_GAP_MS = 4000;
 
 let outputDeviceId: string | undefined;
 
@@ -56,7 +77,7 @@ export function preloadChimes() {
   }
 }
 
-export function playChime(kind: keyof typeof SOUND_FILES) {
+export function playChime(kind: ChimeKind) {
   try {
     const src = SOUND_FILES[kind];
     const base = cache.get(src) ?? new Audio(src);
@@ -75,6 +96,7 @@ const LOBBY_TOPIC = 'taevo-lobby';
 
 /**
  * Plays: someone else joins / leaves; you join (as soon as you're in) and leave;
+ * someone else turns off their camera or microphone;
  * and, for guests, someone knocking (team members hear it from LobbyRequests).
  * Also keeps the sounds on the call's speaker/headphones.
  */
@@ -110,6 +132,15 @@ export function useJoinLeaveSounds(enabled: boolean) {
     const onLeave = () => play('leave');
     const onSelfJoin = () => play('join');
     const onSelfLeave = () => playChime('leave');
+    const lastMute: Partial<Record<ChimeKind, number>> = {};
+    const onMuted = (pub: TrackPublication, participant: Participant) => {
+      const kind = muteChimeFor(pub.source, participant.isLocal);
+      if (!kind) return;
+      const now = Date.now();
+      if (now - (lastMute[kind] ?? 0) < MUTE_CHIME_GAP_MS) return;
+      lastMute[kind] = now;
+      playChime(kind);
+    };
     const onData = (payload: Uint8Array, _p: unknown, _k: unknown, topic?: string) => {
       if (topic !== LOBBY_TOPIC) return;
       try {
@@ -122,12 +153,14 @@ export function useJoinLeaveSounds(enabled: boolean) {
     room.on(RoomEvent.ParticipantConnected, onJoin);
     room.on(RoomEvent.ParticipantDisconnected, onLeave);
     room.on(RoomEvent.DataReceived, onData);
+    room.on(RoomEvent.TrackMuted, onMuted);
     return () => {
       room.off(RoomEvent.Connected, onSelfJoin);
       room.off(RoomEvent.Disconnected, onSelfLeave);
       room.off(RoomEvent.ParticipantConnected, onJoin);
       room.off(RoomEvent.ParticipantDisconnected, onLeave);
       room.off(RoomEvent.DataReceived, onData);
+      room.off(RoomEvent.TrackMuted, onMuted);
     };
   }, [room, enabled]);
 }

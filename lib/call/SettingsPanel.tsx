@@ -162,8 +162,8 @@ function AudioTab({ sounds }: { sounds: { on: boolean; set: (on: boolean) => voi
       </label>
       <label className={styles.switchRowLight}>
         <span>
-          Sons de entrada e saída
-          <small>Toca um aviso quando alguém entra ou sai da chamada.</small>
+          Sons de aviso
+          <small>Toca um aviso quando alguém entra, sai ou desliga a câmera ou o microfone.</small>
         </span>
         <input
           type="checkbox"
